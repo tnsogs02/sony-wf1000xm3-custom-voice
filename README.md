@@ -145,6 +145,16 @@ If you prefer letting the official Sony Sound Connect app drive the transfer (e.
 
 ---
 
+## Porting to Other Sony MT2811 / Airoha Models & Key Extraction Methodology
+
+Because other Sony headphones built on the same **MediaTek MT2811 / Airoha AB155x** (and related AB156x) platform share the same FOTA container structure, Sony CDN `ENC0003` manifest format, and RFCOMM MDR + Airoha FOTA protocols (for example `HP001` models such as WF-H800 / WH-H910N / WH-H810, or `HP002` models such as WH-1000XM4 / WF-SP800N), the same methodology can be adapted to other models — **never flash WF-1000XM3 binaries directly onto another model**.
+
+See [docs/hardware_and_format.md](docs/hardware_and_format.md) (Sections 5 & 6) for:
+- **Step-by-step read-only AES Key / IV extraction methodology**: two-tier key architecture, gapless 64 KiB Bootloader read via BLE `RACE_STORAGE_PAGE_READ` (`0x0403`), AES S-box anchoring, and automated 16-byte ASCII pair search verified mathematically via full LZMA1 decompression + `TLV 0x0014` SHA-256 matching (plus firmware patch caveats).
+- **Cross-model porting checklist**: the 6 model-specific parameters to verify read-only before porting (Service IDs via MDR `46 01 04`, Key/IV or unencrypted `comp=1`, voice partition size/base offset, prompt slot count, Single vs. TWS Dual FOTA opcodes, and zero-write `--dry-run`).
+
+---
+
 ## Safety & Disclaimer
 
 - This project is provided solely for educational research, interoperability, and personal customization of hardware you legally own.

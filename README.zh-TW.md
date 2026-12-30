@@ -142,6 +142,16 @@ python -m venv .venv
 
 ---
 
+## 同 SoC 其他 Sony 耳機適用性與金鑰提取思路
+
+其他同樣採用 **MediaTek MT2811 / Airoha AB155x**（及相近 AB156x）平台的 Sony 耳機（例如 `HP001` 的 WF-H800／WH-H910N／WH-H810，或 `HP002` 的 WH-1000XM4／WF-SP800N 等）在 FOTA 容器、CDN `ENC0003` 清單與 RFCOMM MDR + Airoha FOTA 協定上高度共通，本專案架構具備跨機型移植潛力（**切勿直接將 WF-1000XM3 的 `.bin` 刷入其他機型**）。
+
+詳細技術方法已完整收錄於 [docs/hardware_and_format.md](docs/hardware_and_format.md) 第 5、6 節：
+- **取得機型專屬 AES Key / IV 的完整思路**：兩層金鑰架構、BLE `0x0403` 無缺口唯讀傾印 64 KiB Bootloader、AES S-box 定位、16-byte ASCII 配對搜尋並以完整 LZMA1 解壓比對 `TLV 0x0014` SHA-256 達成 100% 數學驗證（含新版韌體修補限制說明）。
+- **跨機型移植 6 項必檢清單**：MDR `46 01 04` 查 Service ID、金鑰或未加密 `comp=1` 確認、語音分區大小與基底位址、槽位數、單裝置 vs TWS 雙耳 FOTA 指令集差異，以及零寫入乾跑驗證。
+
+---
+
 ## 安全聲明與免責條款
 
 - 本專案僅供個人合法持有硬體之學習研究、互通性測試與個人化使用。

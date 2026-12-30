@@ -93,7 +93,50 @@ Sony 更新伺服器清單採 `ENC0003`（AES-128-ECB + `HAS0003` SHA-1 校驗�
 
 ---
 
-## 5. 安全設計原則（零硬體救磚前提）
+## 5. 取得機型專屬 AES-128-CBC Key / IV 的逆向思路
+
+Sony 語音更新採用**兩層獨立加密架構**，兩把金鑰來源完全不同：
+1. **CDN 清單層（`info.xml`）**：全系列共用同一套公開的 AES-128-ECB 金鑰（來自官方 Companion App，見 [fetch_sony_info.py](../scripts/fetch_sony_info.py)）。
+2. **語音包主體層（`.bin` 之 `0x1000+`）**：每個機型各自使用獨立的 16-byte AES-128-CBC **Key** 與 **IV**，硬編碼於耳機 CM4 Bootloader 的 `.rodata` 區段中。
+
+在**不拆機、不寫入任何位元組**的前提下，重現或為同平台新機型提取 Key / IV 的完整思路如下（對應實作：[extract_wf1kxm3_key.py](../scripts/extract_wf1kxm3_key.py)）：
+
+1. **純唯讀 BLE 傾印 CM4 Bootloader**：
+   - 連線至耳機開放之 Sony RACE GATT 服務（`dc405470-a351-4a59-97d8-2e2e3b207fbb`）。
+   - 僅發送唯讀指令 `RACE_STORAGE_PAGE_READ`（`0x0403`，`storage_type=0x00`），先從 `0x000000` 讀出 Flash 分區表，確認 Partition 1（CM4 Bootloader / FOTA 解密程式）的起始位址與長度（MT2811 典型為 `0x08002000`、64 KiB）。
+   - 由於 BLE ATT MTU 限制（如 MTU 242 時單次通知實際回傳 225 bytes payload），每次讀取必須依**實際收到的位元組數**推進位址，才能傾印出完整無缺口的 64 KiB 映像。
+2. **確認軟體 AES 與 FOTA 解密流程存在**：
+   - 在 64 KiB 映像中搜尋標準 AES Forward S-box 前 16 bytes（`63 7C 77 7B F2 6B 6F C5 30 01 67 2B FE D7 AB 76`；WF-1000XM3 位於 `0x7328`）以及除錯字串 `"lzma start"` / `"AES init"`（WF-1000XM3 位於 `0x0A2E7`）。
+3. **無須人工反組譯的自動化金鑰搜尋與 100% 數學驗證**：
+   - 實務上 Sony MT2811 Bootloader 的 Key 與 IV 會相鄰存放於 `.rodata` 中，皆為 16-byte NUL 結尾的可列印 ASCII 字串（WF-1000XM3 實測：IV 於 `0x0D274`，後接 `0x00`，Key 於 `0x0D285`）。
+   - 掃描映像中所有 16-byte NUL 結尾 ASCII 字串，兩兩配對嘗試解密官方 `.bin` 主體前 16 bytes（`file[0x1000:0x1010]`）：
+     - **快速過濾**：檢查明文第 0 byte 是否為 LZMA1 屬性 `0x5D`（`lc=3, lp=0, pb=2`），且第 1–4 bytes 為合法字典大小（如 `0x4000` = 16 KiB）。
+     - **絕對驗證**：對通過初篩的配對執行**完整 AES-128-CBC 解密 + 原始 LZMA1 解壓**，並將解壓後的完整映像計算 SHA-256，與 `.bin` 標頭 `TLV 0x0014` 內的 32-byte 雜湊值比對——完全吻合即 100% 確定為正確 Key 與 IV。
+4. **已知限制條件**：
+   - 此純軟體唯讀提取依賴耳機韌體仍允許 `RACE_STORAGE_PAGE_READ`（`0x0403`）。若目標機型的較新韌體已修補此指令（例如部分較新版 WH-1000XM4 韌體會回傳 status `0x03` 拒絕讀取），則無法單靠 BLE 讀出 Bootloader，需仰賴公開研究或舊版未修補韌體。
+
+---
+
+## 6. 同 SoC（MediaTek MT2811 / Airoha AB155x）其他 Sony 耳機移植參考
+
+本專案的工具鏈架構（CDN 清單解析、FOTA 容器與 TLV 打包、BLE 唯讀金鑰提取、Windows Bluetooth Classic RFCOMM MDR + Airoha FOTA 刷寫）在底層協定上對**同屬 MediaTek MT2811 / Airoha AB155x（以及相近的 AB156x）平台之 Sony 耳機**具有高度共通性，例如：
+- 同代 `HP001` 家族：WF-H800、WH-H910N、WH-H810 等
+- 相鄰 `HP002` 家族：WH-1000XM4、WF-SP800N 等
+
+> [!WARNING]
+> **嚴禁直接將 WF-1000XM3 的語音包 `.bin` 或寫死的分區位址刷入其他型號！** 不同機型的語音分區大小、目標位址、槽位數與 AES 金鑰皆不相同。
+
+若欲將本專案移植至其他同 SoC Sony 機型，請先透過唯讀查詢逐一確認以下 6 項機型專屬參數：
+1. **Category ID 與 Service ID**：透過 MDR `46 01 04`（[probe_rfcomm_readonly.py](../scripts/probe_rfcomm_readonly.py)）直接從耳機讀出該機型的 `HP001`/`HP002` 與 15 個 `VGIDLPBxxxx` 代碼。
+2. **AES-128-CBC Key / IV**：依第 5 節思路唯讀提取（或確認該機型語音包是否為未加密的 `comp=1` 原始 LZMA1，部分 `HP001` 機型不需解密）。
+3. **語音分區大小與基底位址**：從該機型官方 `.bin` 的 `TLV 0x0012` 讀取目標大小（如 `512 KiB` vs `1 MiB`）與目標位址，並確認 OTA 可替換語言的內部 `base_offset`（避免誤用出廠內建語音槽位）。
+4. **Prompt 槽位數與編碼格式**：解包官方 `.bin` 確認實際 Slot 總數（WF-1000XM3 為 29 個，WH-1000XM4 為 54 個）及各槽位 MP3 取樣率／碼率。
+5. **單耳 vs TWS 雙耳 FOTA 模式**：頭戴式／頸掛式單裝置需改用單邊 FOTA（`0x1C08` payload `01`、`0x1C00`/`0x1C04`/`0x0404`/`0x1C02`）；真無線 TWS 雙耳則使用本專案實作的雙邊 FOTA（`0x1C08` payload `03`、`0x1C14`/`0x1C12`/`0x0432`/`0x0CD7` RHO/`0x1C11`）。
+6. **先跑零寫入乾跑**：修改型號檢核後，務必先執行 `--dry-run`（與 `--stage-only`）驗證分區回報與雙耳校驗正常，再執行正式 Commit。
+
+---
+
+## 7. 安全設計原則（零硬體救磚前提）
 - 嚴禁對主韌體（Main FW）、Bootloader、分區表或 NVDM 進行任何寫入。
 - 嚴禁直接以底層 RACE Flash 寫入指令覆寫運行中語音分區；所有刷寫皆透過耳機原生 FOTA 暫存分區（`0x00625000`）並交由原廠 Bootloader 驗證後才套用。
 - 優先使用非預設 OTA 語言槽位（如日語 `0x0B` 或德語 `0x03`），確保隨時可透過官方 App 切回其他原廠語言還原。
