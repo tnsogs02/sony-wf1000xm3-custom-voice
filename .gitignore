@@ -1,0 +1,36 @@
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Runtime data, copyrighted Sony binaries, APKs, certs, dumps & personal audio
+data/
+*.bin
+*.apk
+*.idsig
+*.jar
+*.pem
+*.key
+*.crt
+*.cer
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+
+# Logs & temporary files
+*.log
+proxy_log.txt
+tmp/
+temp/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
